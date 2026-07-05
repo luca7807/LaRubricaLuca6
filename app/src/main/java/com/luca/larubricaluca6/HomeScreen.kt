@@ -1,88 +1,134 @@
+@file:OptIn(ExperimentalMaterial3Api::class)
+
 package com.luca.larubricaluca6
 
-import android.content.Intent
-import android.net.Uri
-import androidx.compose.foundation.clickable
+import android.Manifest
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Call
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.luca.larubricaluca6.Data.ContactDatabase
 import com.luca.larubricaluca6.Data.ContactEntity
-import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
     onAddClick: () -> Unit,
-    onContactClick: (Int) -> Unit
+    onContactClick: (Int) -> Unit,
+    viewModel: ContactViewModel
 ) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val database = remember { ContactDatabase.getDatabase(context) }
-    val dao = remember { database.contactDao() }
-
-    var contacts by remember { mutableStateOf(listOf<ContactEntity>()) }
+    val contacts by viewModel.allContacts.collectAsState(initial = emptyList())
     var searchQuery by remember { mutableStateOf("") }
-    var showDeleteDialog by remember { mutableStateOf<ContactEntity?>(null) }
+    var menuExpanded by remember { mutableStateOf(false) }
 
-    // Carica i contatti dal database
-    LaunchedEffect(Unit) {
-        dao.getAllContacts().collect { list ->
-            contacts = list
-        }
-    }
-
-    val filteredContacts = if (searchQuery.isBlank()) {
-        contacts
-    } else {
-        contacts.filter {
-            it.name.contains(searchQuery, ignoreCase = true) ||
-                    it.surname.contains(searchQuery, ignoreCase = true) ||
-                    it.phone.contains(searchQuery)
+    // Launcher per richiesta permesso
+    val permissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { isGranted ->
+        if (isGranted) {
+            val importedContacts = ContactImporter.importContacts(context)
+            importedContacts.forEach { contact ->
+                viewModel.insertContact(contact)
+            }
+            Toast.makeText(
+                context,
+                "${importedContacts.size} contatti importati!",
+                Toast.LENGTH_SHORT
+            ).show()
+        } else {
+            Toast.makeText(
+                context,
+                "Permesso negato. Impossibile importare contatti.",
+                Toast.LENGTH_SHORT
+            ).show()
         }
     }
 
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("La Rubrica di Luca", fontWeight = FontWeight.Bold) },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    titleContentColor = Color.White
-                )
+                title = { Text("La Rubrica") },
+                actions = {
+                    // Pulsante Cerca
+                    IconButton(onClick = { }) {
+                        Icon(
+                            imageVector = Icons.Default.Search,
+                            contentDescription = "Cerca"
+                        )
+                    }
+                    // Menu a tendina (3 puntini)
+                    IconButton(onClick = { menuExpanded = true }) {
+                        Icon(
+                            imageVector = Icons.Default.MoreVert,
+                            contentDescription = "Menu"
+                        )
+                    }
+                    // Dropdown menu
+                    DropdownMenu(
+                        expanded = menuExpanded,
+                        onDismissRequest = { menuExpanded = false }
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("Importa da telefono") },
+                            onClick = {
+                                menuExpanded = false
+                                permissionLauncher.launch(Manifest.permission.READ_CONTACTS)
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Importa da Google") },
+                            onClick = {
+                                menuExpanded = false
+                                Toast.makeText(
+                                    context,
+                                    "Funzionalità in arrivo...",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Esporta contatti") },
+                            onClick = {
+                                menuExpanded = false
+                                Toast.makeText(
+                                    context,
+                                    "Funzionalità in arrivo...",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        )
+                    }
+                }
             )
         },
         floatingActionButton = {
-            FloatingActionButton(
-                onClick = onAddClick,
-                containerColor = MaterialTheme.colorScheme.primary
-            ) {
-                Icon(Icons.Default.Add, contentDescription = "Aggiungi contatto", tint = Color.White)
+            FloatingActionButton(onClick = onAddClick) {
+                Icon(
+                    imageVector = Icons.Default.Add,
+                    contentDescription = "Aggiungi contatto"
+                )
             }
         }
     ) { paddingValues ->
+
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(paddingValues)
         ) {
+            // Barra di ricerca
             OutlinedTextField(
                 value = searchQuery,
                 onValueChange = { searchQuery = it },
@@ -90,102 +136,58 @@ fun HomeScreen(
                     .fillMaxWidth()
                     .padding(16.dp),
                 placeholder = { Text("Cerca contatto...") },
-                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                singleLine = true,
-                shape = MaterialTheme.shapes.medium
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Default.Search,
+                        contentDescription = null
+                    )
+                },
+                singleLine = true
             )
 
-            if (filteredContacts.isEmpty()) {
+            // Lista contatti
+            if (contacts.isEmpty()) {
                 Box(
                     modifier = Modifier.fillMaxSize(),
                     contentAlignment = Alignment.Center
                 ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Icon(
-                            imageVector = Icons.Default.Person,
-                            contentDescription = null,
-                            modifier = Modifier.size(80.dp),
-                            tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
-                        )
-                        Spacer(modifier = Modifier.height(16.dp))
-                        Text(
-                            text = if (searchQuery.isEmpty()) "Nessun contatto" else "Nessun risultato",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
-                        )
-                    }
+                    Text(
+                        text = "Nessun contatto.\nPremi + per aggiungerne uno\no usa il menu per importare",
+                        style = MaterialTheme.typography.bodyLarge
+                    )
                 }
             } else {
+                val filteredContacts = contacts.filter {
+                    it.name.contains(searchQuery, ignoreCase = true) ||
+                            it.surname.contains(searchQuery, ignoreCase = true) ||
+                            it.phone.contains(searchQuery)
+                }
+
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                    contentPadding = PaddingValues(16.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    items(filteredContacts, key = { it.id }) { contact ->
+                    items(filteredContacts) { contact ->
                         ContactItem(
                             contact = contact,
-                            onClick = { onContactClick(contact.id) },
-                            onCall = {
-                                val intent = Intent(Intent.ACTION_DIAL).apply {
-                                    data = Uri.parse("tel:${contact.phone}")
-                                }
-                                context.startActivity(intent)
-                            },
-                            onEmail = {
-                                if (contact.email.isNotBlank()) {
-                                    val intent = Intent(Intent.ACTION_SENDTO).apply {
-                                        data = Uri.parse("mailto:${contact.email}")
-                                    }
-                                    context.startActivity(intent)
-                                }
-                            },
-                            onDelete = { showDeleteDialog = contact }
+                            onClick = { onContactClick(contact.id) }
                         )
                     }
                 }
             }
         }
     }
-
-    showDeleteDialog?.let { contact ->
-        AlertDialog(
-            onDismissRequest = { showDeleteDialog = null },
-            title = { Text("Elimina contatto") },
-            text = { Text("Sei sicuro di voler eliminare ${contact.name} ${contact.surname}?") },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        scope.launch {
-                            dao.deleteContact(contact)
-                        }
-                        showDeleteDialog = null
-                    }
-                ) {
-                    Text("Elimina", color = MaterialTheme.colorScheme.error)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showDeleteDialog = null }) {
-                    Text("Annulla")
-                }
-            }
-        )
-    }
 }
 
 @Composable
 fun ContactItem(
     contact: ContactEntity,
-    onClick: () -> Unit,
-    onCall: () -> Unit,
-    onEmail: () -> Unit,
-    onDelete: () -> Unit
+    onClick: () -> Unit
 ) {
     Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth()
     ) {
         Row(
             modifier = Modifier
@@ -193,66 +195,21 @@ fun ContactItem(
                 .padding(16.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Box(
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
-                Surface(
-                    modifier = Modifier.fillMaxSize(),
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Text(
-                            text = "${contact.name.firstOrNull() ?: ""}${contact.surname.firstOrNull() ?: ""}",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.primary,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                }
-            }
-
+            Icon(
+                imageVector = Icons.Default.Person,
+                contentDescription = null,
+                modifier = Modifier.size(40.dp)
+            )
             Spacer(modifier = Modifier.width(16.dp))
-
-            Column(modifier = Modifier.weight(1f)) {
+            Column {
                 Text(
                     text = "${contact.name} ${contact.surname}",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold
+                    style = MaterialTheme.typography.titleMedium
                 )
                 Text(
                     text = contact.phone,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f)
-                )
-            }
-
-            IconButton(onClick = onCall) {
-                Icon(
-                    imageVector = Icons.Default.Call,
-                    contentDescription = "Chiama",
-                    tint = MaterialTheme.colorScheme.primary
-                )
-            }
-
-            if (contact.email.isNotBlank()) {
-                IconButton(onClick = onEmail) {
-                    Icon(
-                        imageVector = Icons.Default.Email,
-                        contentDescription = "Email",
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                }
-            }
-
-            IconButton(onClick = onDelete) {
-                Icon(
-                    imageVector = Icons.Default.Delete,
-                    contentDescription = "Elimina",
-                    tint = MaterialTheme.colorScheme.error.copy(alpha = 0.7f)
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
